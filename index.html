@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Ночные Новости 3D</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: monospace; color: #fff; }
+        #ui { position: absolute; inset: 0; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 2; cursor: pointer; }
+        #news { position: absolute; top: 0; width: 100%; background: #900; padding: 6px; text-align: center; font-weight: bold; display: none; }
+        #hud { position: absolute; bottom: 15px; left: 15px; font-size: 16px; text-shadow: 1px 1px 2px #000; }
+    </style>
+</head>
+<body>
+    <div id="news">ЭКСТРЕННЫЕ НОВОСТИ: НЕ ПОДХОДИТЕ К ОКНАМ</div>
+    <div id="hud">WASD — идти | Мышь — смотреть | Подойди к окну...</div>
+    <div id="ui">
+        <h1 style="color:#f33">⚠️ НОЧНЫЕ НОВОСТИ ⚠️</h1>
+        <p>03:14 ночи. За окном гудят вертолёты.<br><b>[ Нажмите, чтобы проснуться ]</b></p>
+    </div>
+
+    <script src="https://cloudflare.com"></script>
+    <script>
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x05070d, 0.005);
+        const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 500);
+        camera.position.set(0, 1.7, 3);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(innerWidth, innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0x1e293b, 1.5));
+
+        const mat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+        function addBox(w, h, d, x, y, z, m = mat) {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+            mesh.position.set(x, y, z);
+            scene.add(mesh);
+        }
+
+        // Комната
+        addBox(8, 0.2, 8, 0, 0, 0);
+        addBox(8, 0.2, 8, 0, 3.5, 0);
+        addBox(0.2, 3.5, 8, -4, 1.75, 0);
+        addBox(0.2, 3.5, 8, 4, 1.75, 0);
+        addBox(8, 3.5, 0.2, 0, 1.75, 4);
+        addBox(8, 1, 0.2, 0, 0.5, -4);
+        addBox(2, 2.5, 0.2, -3, 2, -4);
+        addBox(2, 2.5, 0.2, 3, 2, -4);
+
+        // Ночной город
+        const cityMat = new THREE.MeshBasicMaterial({ color: 0x090d16 });
+        for (let i = 0; i < 30; i++) {
+            const h = 25 + Math.random() * 50;
+            let x = (Math.random() - 0.5) * 200;
+            if (Math.abs(x) < 20) x += 35;
+            addBox(12, h, 12, x, h / 2 - 30, -30 - Math.random() * 150, cityMat);
+        }
+
+        // Монстр
+        const monster = new THREE.Group();
+        const mMat = new THREE.MeshBasicMaterial({ color: 0x030303 });
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 1.5, 45, 8), mMat);
+        body.position.y = 22;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(4, 12, 12), mMat);
+        head.position.y = 47;
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.5), eyeMat);
+        eyeL.position.set(-1.2, 47.5, 3.5);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 1.2;
+        monster.add(body, head, eyeL, eyeR);
+        monster.position.set(0, -30, -120);
+        scene.add(monster);
+
+        // Вертолёты
+        const helis = [];
+        for (let i = 0; i < 3; i++) {
+            const g = new THREE.Group();
+            g.add(new THREE.Mesh(new THREE.BoxGeometry(2, 1, 4), mMat));
+            const light = new THREE.PointLight(i % 2 ? 0xff0000 : 0x0066ff, 5, 45);
+            g.add(light);
+            scene.add(g);
+            helis.push({ g: g, light: light, a: i * 2, r: 25 + i * 7, y: 18 + i * 4 });
+        }
+
+        // Управление и звук
+        let started = false, over = false, yaw = 0, pitch = 0, watch = 0, t = 0;
+        const keys = {};
+        const ui = document.getElementById('ui');
+        const hud = document.getElementById('hud');
+
+        function siren() {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator(), g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(110, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(55, ctx.currentTime + 2);
+            g.gain.setValueAtTime(0.1, ctx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 2);
+        }
+
+        ui.onclick = function() {
+            if (over) return location.reload();
+            ui.style.display = 'none';
+            document.getElementById('news').style.display = 'block';
+            document.body.requestPointerLock();
+            started = true;
+            siren();
+        };
+
+        document.onmousemove = function(e) {
+            if (document.pointerLockElement) {
+                yaw -= e.movementX * 0.002;
+                pitch = Math.max(-1.4, Math.min(1.4, pitch - e.movementY * 0.002));
+            }
+        };
+        onkeydown = function(e) { keys[e.code] = true; };
+        onkeyup = function(e) { keys[e.code] = false; };
+
+        function loop() {
+            requestAnimationFrame(loop);
+            t += 0.02;
+            camera.rotation.set(pitch, yaw, 0, 'YXZ');
+
+            if (started && !over) {
+                const s = 0.06;
+                if (keys.KeyW) { camera.position.x -= Math.sin(yaw) * s; camera.position.z -= Math.cos(yaw) * s; }
+                if (keys.KeyS) { camera.position.x += Math.sin(yaw) * s; camera.position.z += Math.cos(yaw) * s; }
+                if (keys.KeyA) { camera.position.x -= Math.cos(yaw) * s; camera.position.z += Math.sin(yaw) * s; }
+                if (keys.KeyD) { camera.position.x += Math.cos(yaw) * s; camera.position.z -= Math.sin(yaw) * s; }
+                camera.position.x = Math.max(-3.5, Math.min(3.5, camera.position.x));
+                camera.position.z = Math.max(-3.5, Math.min(3.5, camera.position.z));
+
+                if (camera.position.z < -1.5) {
+                    watch += 0.016;
+                    if (watch > 3 && watch < 7) {
+                        hud.innerText = "⚠️ ОН ЗАМЕТИЛ ТЕБЯ! ОТОЙДИ ОТ ОКНА!";
+                        monster.position.z += 0.15;
+                        camera.position.y = 1.7 + Math.sin(t * 40) * 0.04;
+                    } else if (watch >= 7) {
+                        over = true;
+                        siren();
+                        document.exitPointerLock();
+                        ui.style.display = 'flex';
+                        ui.innerHTML = '<h1 style="color:#f33">ВЫ ПОСМОТРЕЛИ ЕМУ В ГЛАЗА</h1><p>[ Нажмите, чтобы начать заново ]</p>';
+                    }
+                }
+            }
+
+            monster.rotation.z = Math.sin(t) * 0.04;
+            helis.forEach(function(h, i) {
+                h.a += 0.015 * (i % 2 ? 1 : -1);
+                h.g.position.set(monster.position.x + Math.cos(h.a) * h.r, h.y, monster.position.z + Math.sin(h.a) * h.r);
+                h.light.intensity = Math.sin(t * 15 + i) > 0 ? 5 : 0;
+            });
+
+            renderer.render(scene, camera);
+        }
+        loop();
+    </script>
+</body>
+</html>
