@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+body { margin: 0; overflow: hidden; background: #000; }
+canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+#p { position: fixed; inset: 0; background: #05070a; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 9; }
+#p div { width: 0; height: 0; border-top: 25px solid transparent; border-bottom: 25px solid transparent; border-left: 45px solid #ccc; }
+</style>
+</head>
+<body>
+<div id="p" onclick="start()"><div></div></div>
+<canvas id="c"></canvas>
+
+<audio id="s1" loop src="https://google.com"></audio>
+<audio id="s2" loop src="https://google.com"></audio>
+
+<script>
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+let W, H, run = false, t0 = 0;
+function rs() { W = c.width = Math.floor(innerWidth / 2); H = c.height = Math.floor(innerHeight / 2); }
+onresize = rs; rs();
+
+function start() {
+    document.getElementById('p').style.display = 'none';
+    document.getElementById('s1').play().catch(()=>{});
+    document.getElementById('s2').play().catch(()=>{});
+    run = true; t0 = performance.now();
+}
+
+let cam = { x: -1.8, y: 1.0, z: 2.2, yaw: -0.4, pitch: 0.15 };
+
+function prj(x, y, z) {
+    let dx = x - cam.x, dy = y - cam.y, dz = z - cam.z;
+    let cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    let x1 = dx * cy - dz * sy, z1 = dx * sy + dz * cy;
+    let cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    let y2 = dy * cp - z1 * sp, z2 = dy * sp + z1 * cp;
+    if (z2 < 0.05) z2 = 0.05; // Защита от пропадания ближних стен
+    let f = Math.min(W, H) * 0.9;
+    return { x: W / 2 + (x1 / z2) * f, y: H / 2 - (y2 / z2) * f, z: z2 };
+}
+
+function box(cx, cy, cz, sx, sy, sz, cFront, cSide, cTop) {
+    let hx = sx / 2, hy = sy / 2, hz = sz / 2;
+    let p = [
+        prj(cx-hx, cy-hy, cz+hz), prj(cx+hx, cy-hy, cz+hz),
+        prj(cx+hx, cy+hy, cz+hz), prj(cx-hx, cy+hy, cz+hz),
+        prj(cx-hx, cy-hy, cz-hz), prj(cx+hx, cy-hy, cz-hz),
+        prj(cx+hx, cy+hy, cz-hz), prj(cx-hx, cy+hy, cz-hz)
+    ];
+    const face = (a, b, d, e, clr) => {
+        ctx.beginPath();
+        ctx.moveTo(p[a].x, p[a].y); ctx.lineTo(p[b].x, p[b].y);
+        ctx.lineTo(p[d].x, p[d].y); ctx.lineTo(p[e].x, p[e].y);
+        ctx.fillStyle = clr; ctx.fill();
+    };
+    if (cam.x < cx - hx) face(4, 0, 3, 7, cSide);
+    if (cam.x > cx + hx) face(1, 5, 6, 2, cSide);
+    if (cam.y > cy + hy) face(3, 2, 6, 7, cTop);
+    if (cam.z > cz + hz) face(0, 1, 2, 3, cFront);
+    if (cam.z < cz - hz) face(5, 4, 7, 6, cFront);
+}
+
+// Ночной город (бетонные дома и тёплые окна)
+const blds = [];
+for (let i = 0; i < 42; i++) {
+    let bx = (Math.random() - 0.5) * 260;
+    if (Math.abs(bx) < 22) bx += bx >= 0 ? 28 : -28;
+    blds.push({ x: bx, z: -30 - Math.random() * 190, w: 12 + Math.random() * 12, h: 35 + Math.random() * 75 });
+}
+blds.sort((a, b) => a.z - b.z);
+
+let mz = -150, eye = 0.4;
+
+function loop(now) {
+    requestAnimationFrame(loop);
+    if (!run) return;
+    let t = (now - t0) / 1000;
+
+    // Сюжет на 5 минут (300 сек)
+    if (t < 35) {
+        let k = Math.min(1, t / 35);
+        cam.x = -1.8 * (1 - k); cam.y = 1 + k * 0.7; cam.z = 2.2 - k * 4.8;
+        cam.yaw = -0.4 * (1 - k); cam.pitch = 0.15 * (1 - k) + 0.08;
+    } else if (t < 180) {
+        cam.z = -2.6; cam.x = Math.sin(t * 0.4) * 0.3; cam.yaw = Math.sin(t * 0.5) * 0.15;
+        mz = -150 + ((t - 35) / 145) * 70;
+    } else if (t < 290) {
+        let k = (t - 180) / 110;
+        mz = -80 + k * 66; eye = 0.5 + k * 0.5;
+        cam.z = -2.6 + k * 4.2;
+        cam.y = 1.7 + Math.sin(t * 40) * (0.02 + k * 0.08);
+    } else if (t >= 300) {
+        run = false; document.getElementById('p').style.display = 'flex';
+    }
+
+    // Реалистичное тёмное ночное небо (без розового)
+    let g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#020408'); g.addColorStop(0.6, '#080e1a'); g.addColorStop(1, '#101826');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    // Луна
+    let mn = prj(-40, 65, -180);
+    if (mn) { ctx.fillStyle = '#cbd5e1'; ctx.beginPath(); ctx.arc(mn.x, mn.y, 12, 0, 7); ctx.fill(); }
+
+    // Дома
+    blds.forEach(b => {
+        box(b.x, -35 + b.h / 2, b.z, b.w, b.h, b.w, '#141923', '#0b0e14', '#1e2533');
+        let tp = prj(b.x, -35 + b.h - 4, b.z + b.w / 2);
+        if (tp && tp.z > 10) { ctx.fillStyle = '#eab308'; ctx.fillRect(tp.x - 3, tp.y, 4, 3); }
+    });
+
+    // Монстр
+    let sw = Math.sin(t * 1.2) * 1.5;
+    box(-3, -19, mz, 3, 32, 3, '#06070a', '#030305', '#0d0f14');
+    box(3, -19, mz, 3, 32, 3, '#06070a', '#030305', '#0d0f14');
+    box(sw * 0.5, 11, mz, 9, 30, 5, '#06070a', '#030305', '#0d0f14');
+    box(-8 + sw, Math.sin(t * 2) * 3, mz + 2, 2.5, 42, 2.5, '#06070a', '#030305', '#0d0f14');
+    box(8 + sw, -Math.sin(t * 2) * 3, mz + 2, 2.5, 42, 2.5, '#06070a', '#030305', '#0d0f14');
+    box(sw, 31, mz, 6.5, 8.5, 6.5, '#06070a', '#030305', '#0d0f14');
+
+    let e1 = prj(-1.5 + sw, 32, mz + 3.4), e2 = prj(1.5 + sw, 32, mz + 3.4);
+    if (e1 && e2) {
+        ctx.fillStyle = `rgba(220, 20, 20, ${eye})`;
+        let s = Math.max(2, (1.1 / e1.z) * W);
+        ctx.fillRect(e1.x - s / 2, e1.y, s, s * 0.7); ctx.fillRect(e2.x - s / 2, e2.y, s, s * 0.7);
+    }
+
+    // Вертолёты
+    for (let i = 0; i < 3; i++) {
+        let a = t * (i % 2 ? -0.6 : 0.8) + i * 2;
+        let hx = Math.cos(a) * (26 + i * 6), hz = mz + Math.sin(a) * (26 + i * 6), hy = 24 + i * 5;
+        let hp = prj(hx, hy, hz), tg = prj(sw, 20, mz);
+        if (hp && tg && t < 240) {
+            ctx.beginPath(); ctx.moveTo(hp.x, hp.y); ctx.lineTo(tg.x, tg.y);
+            ctx.strokeStyle = 'rgba(220, 240, 255, 0.14)'; ctx.lineWidth = 9; ctx.stroke();
+        }
+        box(hx, hy, hz, 2.5, 1.5, 5, '#11161f', '#080b10', '#1e2636');
+        if (hp && Math.sin(t * 16 + i) > 0) {
+            ctx.fillStyle = i % 2 ? '#ef4444' : '#3b82f6'; ctx.fillRect(hp.x - 2, hp.y - 4, 4, 4);
+        }
+    }
+
+    // Комната (тёмно-серые стены и рама окна)
+    box(0, -0.1, 0, 8, 0.2, 8, '#12151c', '#12151c', '#181c26');
+    box(-4.1, 1.75, 0, 0.2, 3.5, 8, '#1a1f29', '#11141c', '#232936');
+    box(4.1, 1.75, 0, 0.2, 3.5, 8, '#1a1f29', '#11141c', '#232936');
+    box(0, 0.5, -4, 8, 1.0, 0.3, '#1a1f29', '#11141c', '#232936');
+    box(0, 3.2, -4, 8, 0.6, 0.3, '#1a1f29', '#11141c', '#232936');
+    box(-3, 1.95, -4, 2, 1.9, 0.3, '#1a1f29', '#11141c', '#232936');
+    box(3, 1.95, -4, 2, 1.9, 0.3, '#1a1f29', '#11141c', '#232936');
+    box(0, 1.95, -4, 0.12, 1.9, 0.35, '#090b10', '#090b10', '#12151f');
+
+    if (t > 292) { ctx.fillStyle = `rgba(0,0,0,${(t - 292) / 8})`; ctx.fillRect(0, 0, W, H); }
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
